@@ -1,2 +1,11 @@
-/bin
-/build
+build/
+build_user/
+*.o
+*.so
+*.so.*
+*.a
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+HANDOFF.md

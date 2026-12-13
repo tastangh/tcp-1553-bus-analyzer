@@ -1,5 +1,7 @@
 #include "protocol_parser.hpp"
+#ifndef TCP1553_STANDALONE
 #include "logger.hpp"
+#endif
 #include <cstring>
 #include <arpa/inet.h>
 
@@ -24,7 +26,9 @@ void ProtocolParser::parseStream(const unsigned char* buffer, int length,
     while (m_accumulator.size() >= 6) {
         // Look for magic sequence 0xAA 0x55
         if (m_accumulator[0] != 0xAA || m_accumulator[1] != 0x55) {
+#ifndef TCP1553_STANDALONE
             Logger::warn("ProtocolParser: Skipping bad magic byte: 0x" + std::string(1, "0123456789ABCDEF"[m_accumulator[0] >> 4]) + std::string(1, "0123456789ABCDEF"[m_accumulator[0] & 0x0F]));
+#endif
             m_accumulator.erase(m_accumulator.begin());
             continue;
         }
@@ -41,7 +45,9 @@ void ProtocolParser::parseStream(const unsigned char* buffer, int length,
         uint8_t wc   = m_accumulator[5];
 
         if (mode != 0x00 && mode != 0x01) {
+#ifndef TCP1553_STANDALONE
             Logger::warn("ProtocolParser: Invalid mode 0x" + std::string(1, "0123456789ABCDEF"[mode >> 4]) + std::string(1, "0123456789ABCDEF"[mode & 0x0F]) + ", resyncing.");
+#endif
             m_accumulator.erase(m_accumulator.begin());
             continue;
         }

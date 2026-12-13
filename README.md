@@ -1,102 +1,85 @@
-# TCP 1553 Suite
+# TCP MIL-STD-1553 Bus Analyzer
 
-A comprehensive MIL-STD-1553 Bus Controller (BC) and Bus Monitor (BM) application that communicates over TCP. This suite is specifically designed to replace QEMU in digital satellite simulations, allowing direct interaction with the **Galacsim** simulator.
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](Makefile)
+[![Protocol](https://img.shields.io/badge/Wire%20Format-70B%20TCP--1553-informational.svg)](src/core/protocol_parser.cpp)
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
 
----
+MIL-STD-1553-over-TCP Bus Monitor, Bus Controller, and stream protocol analyzer for QEMU/GalacSim SIL bridges, featuring a fixed 70-byte (`0xAA 0x55`) framing decoder with resynchronization, POSIX TCP loopback integration tests, and an isolated wxWidgets desktop UI.
 
-## 🛠 Prerequisites
+## Visual Proof
 
-Before building, ensure your Linux system has the following dependencies installed:
+![TCP-1553 ProtocolParser Benchmark](docs/assets/tcp-1553-parser-benchmark.png)
 
-### 1. System Libraries
+*Measured `ProtocolParser::parseStream` throughput (`4,688–8,406 kPackets/s`) and bandwidth (`313–561 MiB/s`) across TCP fragmentation chunk sizes from `7 B` to `700 B` over 50,000 fixed 70-byte packets.*
 
-```bash
-sudo apt update
-sudo apt install -y build-essential cmake libpcap-dev libwxgtk3.0-gtk3-dev libboost-all-dev libspdlog-dev
+## System Architecture
+
+```mermaid
+flowchart LR
+    SIM["QEMU / GalacSim SIL Bridge (TCP)"] --> PROXY["TcpProxy / Socket Stream"]
+    PROXY --> PARSER["ProtocolParser (0xAA 0x55 Sync + 70-Byte Frame Decoder)"]
+    PARSER --> TXN["MessageTransaction (Command Word + Big-Endian Payload)"]
+    TXN --> UI["wxWidgets BusMonitor & BusController Panels (src/ui)"]
+    TXN --> TEST["POSIX Loopback Integration Tests & Benchmark CLI"]
 ```
 
-### 2. Network Permissions
+## Repository Structure
 
-The Bus Monitor uses `libpcap` for passive sniffing on the loopback interface (`lo`). This requires special kernel capabilities.
-
----
-
-## 🚀 Getting Started
-
-### 1. Build the Project
-
-You can use the provided build script or run CMake manually:
-
-**Using Script:**
-
-```bash
-./scripts/build.sh
+```text
+tcp-1553-bus-analyzer/
+├── src/core/
+│   ├── protocol.hpp                # Qemu1553Packet (70B) & MessageTransaction structs
+│   ├── protocol_parser.hpp/.cpp    # Stream accumulator, magic resync & BE word decoder
+│   ├── bc.hpp/.cpp, bm.hpp/.cpp    # Bus Controller & Bus Monitor runtime engines
+│   └── tcp_proxy.hpp/.cpp          # TCP proxy bridge
+├── src/ui/                         # wxWidgets BusMonitor, BusController & TCP panels
+├── src/common/                     # Shared types & spdlog Logger wrapper
+├── src/cli/tcp_1553_bench.cpp      # Standalone fragmentation throughput benchmark CLI
+├── tests/test_protocol_parser.cpp  # Fragmentation, resync & live POSIX TCP loopback tests
+├── scripts/generate_plots.py       # Reproducible parser benchmark figure generator
+├── Makefile                        # Standalone zero-GUI C++17 build & test targets
+├── CMakeLists.txt                  # Full wxWidgets + libpcap + spdlog GUI build
+└── .github/workflows/ci.yml        # Automated protocol test, benchmark & README link check
 ```
 
-**Manual Build:**
+## Quick Start
+
+### Standalone Protocol Tests & Benchmark (No wxWidgets / libpcap Required)
 
 ```bash
-mkdir -p build && cd build
-cmake ..
-make -j$(nproc)
+make all
+make test
+./build/tcp_1553_bench
 ```
 
-### 2. Run the Application
+### Full wxWidgets Desktop Application
 
-Simply run the provided script:
+Install system `libwxgtk3.2-dev`, `libpcap-dev`, and `libspdlog-dev` (precompiled `build_user/` and `lib/libpcap.so` were removed from git), then build via CMake:
 
 ```bash
-./scripts/run.sh
+cmake -S . -B build
+cmake --build build
 ```
 
-_Note: This script will ask for your **sudo** password once to apply the necessary network capabilities (`setcap`) for passive sniffing._
+## Verified Results & Benchmarks
 
----
+50,000 fixed 70-byte TCP-1553 packets (`3.34 MiB` total stream, 16-word payloads, `-O2`):
 
-## 🛰 Operation Guide
+| TCP Read Chunk | Decoded Packets | Elapsed (ms) | Throughput (kPackets/s) | Bandwidth (MiB/s) |
+| :---: | :---: | :---: | :---: | :---: |
+| `7 B` | `50,000` | `10.665` | `4,688` | `313.0` |
+| `14 B` | `50,000` | `8.217` | `6,085` | `406.2` |
+| `35 B` | `50,000` | `7.419` | `6,739` | `449.9` |
+| `70 B` | `50,000` | `8.868` | `5,638` | `376.4` |
+| `700 B` | `50,000` | `5.948` | `8,406` | `561.1` |
 
-### 1. Bus Controller (BC)
+`make test` (`test_protocol_parser`): fragmentation + garbage-byte resync + live `127.0.0.1` TCP socket loopback passed.
 
-The BC panel allows you to inject 1553 frames into the simulation bus.
+## Limitations
 
-- **TCP Server Mode**: The suite acts as a TCP server on port **5002**. When you start the BC, it waits for the **Simulator (Galacsim)** to connect.
-- **Default Frames**: At startup, common satellite frames  are automatically populated.
-- **Modes**:
-  - **BC to RT (Receive)**: BC sends data to the RT.
-  - **RT to BC (Transmit)**: BC requests data from the RT. Data fields are disabled in the UI for this mode as the BC is the receiver.
-- **Controls**:
-  - **Send Active Frames**: Continuously sends all "Active" frames in the list.
-  - **Send Once**: Sends the specific frame a single time.
-  - **Repeat**: When ON, the sending loop continues indefinitely.
+- The 70-byte TCP-1553 SIL wire format does not transmit hardware MIL-STD-1553B status words (`stat1_valid = false`).
+- CI builds and tests the core `ProtocolParser` and POSIX TCP loopback suite (`-DTCP1553_STANDALONE`); building the desktop UI additionally requires `wxWidgets`, `libpcap`, and `spdlog`.
 
-### 2. Bus Monitor (BM)
+## License
 
-The BM panel provides a real-time view of all 1553 traffic on the bus.
-
-- **Passive Sniffing**: It monitors traffic on port 5002 without interfering with the BC-Simulator connection.
-- **Live View**: Displays timestamped transactions, including Bus, Type, RT, SA, and Data Words (Hex).
-- **RT/SA Tree**: Automatically tracks active Remote Terminals and Subaddresses in the sidebar.
-
----
-
-## 📝 Protocol Specification
-
-The suite uses a simplified 1553-over-TCP protocol to maintain compatibility with legacy QEMU drivers:
-
-- **Sync Pattern**: `0xAA 0x55` (2 bytes)
-- **Header**:
-  - `Mode` (1 byte): `0x00` = BC->RT (Rx), `0x01` = RT->BC (Tx)
-  - `RT` (1 byte): 0-31
-  - `SA` (1 byte): 0-31
-  - `WC` (1 byte): 0-32 (0 = 32 words)
-- **Payload**: 64 bytes (32 words \* 2 bytes/word).
-- **Total Packet Size**: 70 bytes.
-
----
-
-## 📂 Project Structure
-
-- `src/core`: 1553 logic, BC/BM implementation, and TCP Proxy.
-- `src/ui`: wxWidgets based graphical interface.
-- `scripts/`: Build, Run, and Permission management scripts.
-- `bin/`: Output directory for the compiled binary.
+No explicit license file is present in this repository. All rights reserved by the author unless otherwise specified.

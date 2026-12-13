@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  protocol-and-loopback-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run ProtocolParser unit & TCP loopback tests
+        run: |
+          make all
+          make test
+          ./build/tcp_1553_bench
+      - name: Verify README relative links
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+
+          readme = Path("README.md").read_text(encoding="utf-8")
+          links = re.findall(r'!?\[[^\]]*\]\(([^)]+)\)', readme)
+          missing = []
+          for link in links:
+              target = link.split("#", 1)[0].strip()
+              if not target or target.startswith(("http://", "https://", "mailto:")):
+                  continue
+              if not Path(target).exists():
+                  missing.append(target)
+          assert not missing, f"Broken relative links in README.md: {missing}"
+          print(f"Verified {len(links)} README links with 0 broken relative targets.")
+          EOF
